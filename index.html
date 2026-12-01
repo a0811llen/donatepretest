@@ -44,7 +44,7 @@
 
 <script>
   // ===== 只要改這一行：貼上你的 Apps Script 網頁應用程式網址（/exec 結尾）=====
-  const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxm7diw7mft631e6MfzDJIYpTlfwwK7fnenYjdiQb0BtzOE1cf5-qqL52SdW5ZHB38-6w/exec';
+  const SCRIPT_URL = '請貼上你的 /exec 網址';
 
   const ua = navigator.userAgent || '';
   const isFBorIG = /FBAN|FBAV|FB_IAB|FBIOS|FB4A|Instagram/i.test(ua);
@@ -101,35 +101,53 @@
     const msg = document.getElementById('msg');
     const btn = document.getElementById('btn');
     const spinner = document.querySelector('.spinner');
-
-    function fallback() {
-      spinner.style.display = 'none';
-      msg.innerHTML = '請點選下方按鈕進入問卷';
-      btn.href = SCRIPT_URL;
-      show('btn');
-    }
+    spinner.style.display = 'block';
+    msg.innerHTML = '正在為您開啟問卷，請稍候…';
+    hide('btn');
 
     // 同一個分頁重新整理時，不重複分派
     let saved = null;
     try { saved = sessionStorage.getItem('assignedUrl'); } catch (e) {}
     if (saved) { window.location.replace(saved); return; }
 
-    const timer = setTimeout(fallback, 15000);   // 15 秒沒回應就顯示按鈕
-    fetch(SCRIPT_URL + '?mode=json')
-      .then(r => r.json())
-      .then(data => {
-        clearTimeout(timer);
-        if (!data.url) throw new Error('no url');
-        try { sessionStorage.setItem('assignedUrl', data.url); } catch (e) {}
-        btn.href = data.url;
-        window.location.replace(data.url);
-        setTimeout(() => {
-          spinner.style.display = 'none';
-          msg.innerHTML = '請點選下方按鈕進入問卷';
-          show('btn');
-        }, 2500);
-      })
-      .catch(() => { clearTimeout(timer); fallback(); });
+    // 向腳本要分組；失敗會自動重試，最多 3 次（每次最多等 20 秒）
+    const MAX_TRIES = 3;
+    function tryFetch(n) {
+      const ctrl = ('AbortController' in window) ? new AbortController() : null;
+      const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, 20000);
+      if (n > 1) msg.innerHTML = '連線較慢，正在重新嘗試（第 ' + n + ' 次）…';
+      return fetch(SCRIPT_URL + '?mode=json', { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
+        .then(r => r.json())
+        .then(data => {
+          clearTimeout(timer);
+          if (!data.url) throw new Error('no url');
+          try { sessionStorage.setItem('assignedUrl', data.url); } catch (e) {}
+          btn.href = data.url;
+          btn.onclick = null;
+          window.location.replace(data.url);
+          setTimeout(() => {          // 萬一跳轉被擋，顯示可手動點的按鈕
+            spinner.style.display = 'none';
+            msg.innerHTML = '請點選下方按鈕進入問卷';
+            btn.textContent = '進入問卷';
+            show('btn');
+          }, 2500);
+        })
+        .catch(() => {
+          clearTimeout(timer);
+          if (n < MAX_TRIES) {
+            setTimeout(() => tryFetch(n + 1), 1500);
+          } else {
+            // 全部失敗：顯示「重新嘗試」，不再連到 /exec（Safari 可能出現 Google 錯誤頁）
+            spinner.style.display = 'none';
+            msg.innerHTML = '目前連線不穩定，請點選下方按鈕重新嘗試';
+            btn.textContent = '重新嘗試';
+            btn.href = '#';
+            btn.onclick = e => { e.preventDefault(); startAssign(); };
+            show('btn');
+          }
+        });
+    }
+    tryFetch(1);
   }
 </script>
 </body>
