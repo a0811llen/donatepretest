@@ -3,46 +3,117 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <title>研究問卷</title>
 <style>
   body{margin:0;font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f6f5f1;color:#333;}
-  .card{max-width:480px;margin:12vh auto 0;padding:40px 28px;background:#fff;border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.06);text-align:center;}
-  p{font-size:16px;line-height:1.8;color:#555;margin:0 0 24px;}
-  a.btn{display:none;padding:16px;background:#5b7f6a;color:#fff;font-size:18px;font-weight:600;text-decoration:none;border-radius:12px;}
+  .card{max-width:480px;margin:10vh auto 0;padding:36px 26px;background:#fff;border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.06);text-align:center;}
+  p{font-size:16px;line-height:1.8;color:#555;margin:0 0 20px;}
+  .steps{text-align:left;background:#f6f5f1;border-radius:12px;padding:16px 18px;margin:0 0 20px;font-size:15px;line-height:1.9;color:#444;}
+  .btn{display:block;width:100%;box-sizing:border-box;padding:16px;background:#5b7f6a;color:#fff;font-size:18px;font-weight:600;text-decoration:none;border:none;border-radius:12px;cursor:pointer;margin-bottom:12px;}
+  .btn.light{background:#fff;color:#5b7f6a;border:1.5px solid #5b7f6a;font-size:16px;}
+  .small{display:inline-block;margin-top:8px;font-size:14px;color:#999;text-decoration:underline;}
   .spinner{width:32px;height:32px;margin:0 auto 20px;border:3px solid #e3e1da;border-top-color:#5b7f6a;border-radius:50%;animation:spin 0.9s linear infinite;}
   @keyframes spin{to{transform:rotate(360deg)}}
+  .hidden{display:none;}
 </style>
 </head>
 <body>
 <div class="card">
-  <div class="spinner" id="spinner"></div>
-  <p id="msg">正在為您開啟問卷，請稍候…</p>
-  <a class="btn" id="btn" href="#">進入問卷</a>
+
+  <!-- 一般瀏覽器：自動分派並跳轉 -->
+  <div id="loading" class="hidden">
+    <div class="spinner"></div>
+    <p id="msg">正在為您開啟問卷，請稍候…</p>
+    <a class="btn hidden" id="btn" href="#">進入問卷</a>
+  </div>
+
+  <!-- Facebook / Instagram 內建瀏覽器：請受試者改用外部瀏覽器 -->
+  <div id="inapp" class="hidden">
+    <p>為確保問卷中的圖片能正常顯示，<br>請改用手機瀏覽器開啟本問卷。</p>
+    <a class="btn hidden" id="androidBtn" href="#">用瀏覽器開啟問卷</a>
+    <div class="steps" id="iosSteps">
+      1. 點選畫面右上角（或右下角）的「<b>⋯</b>」<br>
+      2. 選擇「<b>在外部瀏覽器開啟</b>」或「<b>在 Safari 中開啟</b>」
+    </div>
+    <button class="btn light" id="copyBtn">複製問卷連結</button>
+    <a class="small" href="#" id="continueAnyway">仍要在此直接填答</a>
+  </div>
+
 </div>
 
 <script>
   // ===== 只要改這一行：貼上你的 Apps Script 網頁應用程式網址（/exec 結尾）=====
   const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxm7diw7mft631e6MfzDJIYpTlfwwK7fnenYjdiQb0BtzOE1cf5-qqL52SdW5ZHB38-6w/exec';
 
-  const msg = document.getElementById('msg');
-  const btn = document.getElementById('btn');
-  const spinner = document.getElementById('spinner');
+  const ua = navigator.userAgent || '';
+  const isFBorIG = /FBAN|FBAV|FB_IAB|FBIOS|FB4A|Instagram/i.test(ua);
+  const isLINE = /\bLine\//i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const show = id => document.getElementById(id).classList.remove('hidden');
+  const hide = id => document.getElementById(id).classList.add('hidden');
 
-  // 失敗時的備案：顯示按鈕，改走原本的按鈕頁
-  function fallback() {
-    spinner.style.display = 'none';
-    msg.innerHTML = '請點選下方按鈕進入問卷';
-    btn.href = SCRIPT_URL;
-    btn.style.display = 'block';
+  // ---- LINE：官方支援加上 openExternalBrowser=1 就會自動改用外部瀏覽器 ----
+  if (isLINE && !/openExternalBrowser=1/.test(location.search)) {
+    const sep = location.search ? '&' : '?';
+    location.replace(location.href.split('#')[0] + sep + 'openExternalBrowser=1');
+  }
+  // ---- Facebook / Instagram：先不分派，請受試者改用外部瀏覽器 ----
+  else if (isFBorIG) {
+    show('inapp');
+    const cleanUrl = location.origin + location.pathname;
+    if (isAndroid) {
+      // Android 可以直接用按鈕叫出 Chrome
+      const intentUrl = 'intent://' + location.host + location.pathname +
+        '#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' +
+        encodeURIComponent(cleanUrl) + ';end';
+      const a = document.getElementById('androidBtn');
+      a.href = intentUrl;
+      show('androidBtn');
+      hide('iosSteps');
+    }
+    document.getElementById('copyBtn').addEventListener('click', () => {
+      const done = () => { document.getElementById('copyBtn').textContent = '已複製！請貼到 Safari 或 Chrome 開啟'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(cleanUrl).then(done).catch(() => fallbackCopy(cleanUrl, done));
+      } else { fallbackCopy(cleanUrl, done); }
+    });
+    document.getElementById('continueAnyway').addEventListener('click', e => {
+      e.preventDefault();
+      hide('inapp');
+      startAssign();
+    });
+  }
+  // ---- 一般瀏覽器（含已從 LINE 跳出的情況）：直接分派 ----
+  else {
+    startAssign();
   }
 
-  // 避免同一個瀏覽器重新整理時被重複分派：同一個分頁內只分派一次
-  let saved = null;
-  try { saved = sessionStorage.getItem('assignedUrl'); } catch (e) {}
+  function fallbackCopy(text, done) {
+    const t = document.createElement('textarea');
+    t.value = text; document.body.appendChild(t); t.select();
+    try { document.execCommand('copy'); done(); } catch (e) { prompt('請長按複製以下連結：', text); }
+    document.body.removeChild(t);
+  }
 
-  if (saved) {
-    window.location.replace(saved);
-  } else {
+  function startAssign() {
+    show('loading');
+    const msg = document.getElementById('msg');
+    const btn = document.getElementById('btn');
+    const spinner = document.querySelector('.spinner');
+
+    function fallback() {
+      spinner.style.display = 'none';
+      msg.innerHTML = '請點選下方按鈕進入問卷';
+      btn.href = SCRIPT_URL;
+      show('btn');
+    }
+
+    // 同一個分頁重新整理時，不重複分派
+    let saved = null;
+    try { saved = sessionStorage.getItem('assignedUrl'); } catch (e) {}
+    if (saved) { window.location.replace(saved); return; }
+
     const timer = setTimeout(fallback, 15000);   // 15 秒沒回應就顯示按鈕
     fetch(SCRIPT_URL + '?mode=json')
       .then(r => r.json())
@@ -50,13 +121,12 @@
         clearTimeout(timer);
         if (!data.url) throw new Error('no url');
         try { sessionStorage.setItem('assignedUrl', data.url); } catch (e) {}
-        // 自動跳轉；同時把按鈕也設好，萬一跳轉被擋還能手動點
         btn.href = data.url;
         window.location.replace(data.url);
         setTimeout(() => {
           spinner.style.display = 'none';
           msg.innerHTML = '請點選下方按鈕進入問卷';
-          btn.style.display = 'block';
+          show('btn');
         }, 2500);
       })
       .catch(() => { clearTimeout(timer); fallback(); });
